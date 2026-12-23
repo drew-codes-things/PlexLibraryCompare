@@ -10,7 +10,7 @@
     <tbody>
     {% for group in groups %}
     <tr data-search="{{ (group['items'][0].title ~ ' ' ~ (group.year or ''))|lower }}">
-      <td class="title">{{ group['items'][0].title }}{% if group.year %} <span class="year">{{ group.year }}</span>{% endif %}</td>
+      <td class="title" data-sort="{{ group['items'][0].title }}">{{ group['items'][0].title }}{% if group.year %} <span class="year">{{ group.year }}</span>{% endif %}</td>
       <td>{{ group.library_name }}</td>
       <td>{{ group.count }}</td>
       <td class="links">{% for item in group['items'] %}<a class="btn btn-quiet btn-small" href="{{ item.plex_web_url }}" target="_blank" rel="noopener noreferrer">Copy {{ loop.index }}</a>{% endfor %}</td>

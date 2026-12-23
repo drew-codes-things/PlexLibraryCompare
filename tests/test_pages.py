@@ -19,7 +19,7 @@ NASTY = '"><script>alert(1)</script>'
 def item(title, library, quality=None, seasons=()):
     return {"rating_key": 1, "title": title, "year": 2025, "library_name": library, "plex_web_url": "https://app.plex.tv/x", "match_key": f"{title.lower()}::2025",
             "external_ids": {}, "quality": quality, "seasons": [
-                {"season_rating_key": 1, "season_number": number, "season_title": "", "episode_count": len(numbers), "episode_numbers": numbers, "newest_date": None}
+                {"season_rating_key": 1, "season_number": number, "season_title": "", "episode_count": len(numbers), "episode_numbers": numbers, "episode_dates": {}}
                 for number, numbers in seasons]}
 
 
@@ -83,8 +83,11 @@ def test_an_unknown_pair_falls_back_to_the_first(web):
 
 
 class Failing:
+    def __init__(self, error):
+        self.error = error
+
     def shows_with_upcoming_episodes(self):
-        raise TvMazeError("TVmaze is busy.")
+        raise self.error
 
 
 def test_recheck_updates_air_dates_before_and_after_the_libraries(web, monkeypatch):
@@ -99,10 +102,11 @@ def test_recheck_updates_air_dates_before_and_after_the_libraries(web, monkeypat
     assert checker.status() == {"doing": None, "library": None, "done": 0, "total": 0, "scan_wanted": False, "finished": 2}
 
 
-def test_a_failed_air_date_check_is_said_and_the_libraries_are_still_read(web):
+@pytest.mark.parametrize("error, words", [(TvMazeError("TVmaze is busy."), "TVmaze is busy."), (KeyError("x"), "the app's log says what")])
+def test_a_failed_air_date_check_is_said_and_the_libraries_are_still_read(web, error, words):
     done = []
-    checker = jobs.Checker(60, client=Failing(), scan=lambda **kwargs: done.append("libraries"))
+    checker = jobs.Checker(60, client=Failing(error), scan=lambda **kwargs: done.append("libraries"))
     checker.request_scan()
     checker.check_once()
     assert done == ["libraries"]
-    assert "TVmaze is busy." in text_of(web.get("/coming-up"))
+    assert words in text_of(web.get("/coming-up"))

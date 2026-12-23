@@ -2,6 +2,7 @@ import os
 
 os.environ.setdefault("PLEXAPI_HEADER_DEVICE_NAME", "PlexCompareTool")
 os.environ.setdefault("PLEXAPI_HEADER_DEVICE", "PlexCompareTool")
+os.environ["PLEXAPI_PLEXAPI_AUTORELOAD"] = "false"
 
 from plexapi.myplex import MyPlexAccount
 

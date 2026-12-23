@@ -1,15 +1,20 @@
-import gzip
 import http.client
 import json
 import time
 import urllib.error
 import urllib.request
+import zlib
+from datetime import date, datetime
 
 ADDRESS = "https://api.tvmaze.com"
 SECONDS_BETWEEN_REQUESTS = 0.55
 SECONDS_WHEN_BUSY = 10
 TRIES = 4
-TIMEOUT_SECONDS = 60
+TIMEOUT_SECONDS = 30
+LONGEST_ANSWER_SECONDS = 120
+LARGEST_ANSWER_BYTES = 100_000_000
+CHUNK_BYTES = 65536
+GZIP_WINDOW = 31
 
 
 class TvMazeError(RuntimeError):
@@ -30,31 +35,43 @@ class TvMaze:
                 self._sleep(wait)
         self._last_request = self._clock()
 
+    def _read(self, response):
+        started = self._clock()
+        unpacker = zlib.decompressobj(GZIP_WINDOW) if response.headers.get("Content-Encoding") == "gzip" else None
+        body = bytearray()
+        while chunk := response.read1(CHUNK_BYTES):
+            body += unpacker.decompress(chunk, LARGEST_ANSWER_BYTES) if unpacker else chunk
+            if len(body) > LARGEST_ANSWER_BYTES:
+                raise TvMazeError("TVmaze sent more than expected.")
+            if self._clock() - started > LONGEST_ANSWER_SECONDS:
+                raise TvMazeError("TVmaze took too long to answer.")
+        return json.loads(body)
+
     def _get(self, path):
         request = urllib.request.Request(ADDRESS + path, headers={"User-Agent": "plex-library-compare", "Accept-Encoding": "gzip"})
         for _ in range(TRIES):
             self._wait_for_turn()
             try:
                 with self._open_url(request, timeout=TIMEOUT_SECONDS) as response:
-                    body = response.read()
-                    if response.headers.get("Content-Encoding") == "gzip":
-                        body = gzip.decompress(body)
-                    return json.loads(body)
+                    return self._read(response)
             except urllib.error.HTTPError as error:
                 if error.code == http.HTTPStatus.NOT_FOUND:
                     return None
                 if error.code != http.HTTPStatus.TOO_MANY_REQUESTS:
                     raise TvMazeError(f"TVmaze answered with error {error.code}.") from error
                 self._sleep(SECONDS_WHEN_BUSY)
-            except (OSError, EOFError, ValueError, http.client.HTTPException) as error:
+            except (OSError, ValueError, zlib.error, http.client.HTTPException) as error:
                 raise TvMazeError("TVmaze could not be reached.") from error
         raise TvMazeError("TVmaze is busy.")
 
     def shows_with_upcoming_episodes(self):
+        schedule = self._get("/schedule/full")
+        if not isinstance(schedule, list):
+            raise TvMazeError("TVmaze sent an answer that could not be read.")
         shows = {}
-        for episode in self._get("/schedule/full") or []:
-            show = episode["_embedded"]["show"]
-            if is_numbered_episode(episode):
+        for episode in schedule:
+            show = embedded(episode, "show")
+            if is_named_show(show) and is_numbered_episode(episode):
                 shows.setdefault(show["id"], {
                     "tvmaze_id": show["id"],
                     "name": show["name"],
@@ -68,6 +85,9 @@ class TvMaze:
         found = self._get(f"/shows/{int(tvmaze_id)}?embed=episodes")
         if found is None:
             return None
+        episodes = embedded(found, "episodes")
+        if not is_named_show(found) or not isinstance(episodes, list):
+            raise TvMazeError("TVmaze sent an answer that could not be read.")
         channel = found.get("network") or found.get("webChannel") or {}
         return {
             "tvmaze_id": found["id"],
@@ -85,17 +105,34 @@ class TvMaze:
                     "airs_at": episode["airstamp"],
                     "has_time": bool(episode.get("airtime")),
                 }
-                for episode in found["_embedded"]["episodes"] if is_numbered_episode(episode)
+                for episode in episodes if is_numbered_episode(episode)
             ],
         }
 
 
+def embedded(record, name):
+    parts = record.get("_embedded") if isinstance(record, dict) else None
+    return parts.get(name) if isinstance(parts, dict) else None
+
+
+def is_named_show(show):
+    return isinstance(show, dict) and isinstance(show.get("id"), int) and isinstance(show.get("name"), str)
+
+
 def is_numbered_episode(episode):
-    return bool(episode.get("type") == "regular" and episode.get("number") and episode.get("airdate") and episode.get("airstamp"))
+    if not isinstance(episode, dict) or episode.get("type") != "regular":
+        return False
+    if not isinstance(episode.get("season"), int) or not isinstance(episode.get("number"), int):
+        return False
+    try:
+        date.fromisoformat(episode["airdate"])
+        return datetime.fromisoformat(episode["airstamp"]).tzinfo is not None
+    except (KeyError, TypeError, ValueError):
+        return False
 
 
-def year_of(date):
-    return int(date[:4]) if date else None
+def year_of(day):
+    return int(day[:4]) if day else None
 
 
 def text_or_none(value):

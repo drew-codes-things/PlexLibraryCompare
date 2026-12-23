@@ -93,7 +93,7 @@ CREATE TABLE IF NOT EXISTS notes (
 ADDED_COLUMNS = {
     "scan_runs": {"low_library": "TEXT", "high_library": "TEXT", "media_type": "TEXT"},
     "shows": {"external_ids": "TEXT", "quality": "TEXT"},
-    "seasons": {"newest_date": "TEXT"},
+    "seasons": {"episode_dates": "TEXT"},
     "comparisons": {"low_quality": "TEXT", "high_quality": "TEXT"},
 }
 BUSY_TIMEOUT_SECONDS = 30
@@ -173,7 +173,7 @@ def save_shows(conn, run_id, shows_with_match_key):
         for season in show["seasons"]:
             conn.execute(
                 """INSERT INTO seasons
-                   (show_id, season_rating_key, season_number, season_title, episode_count, episode_numbers, newest_date)
+                   (show_id, season_rating_key, season_number, season_title, episode_count, episode_numbers, episode_dates)
                    VALUES (?, ?, ?, ?, ?, ?, ?)""",
                 (
                     show_id,
@@ -182,7 +182,7 @@ def save_shows(conn, run_id, shows_with_match_key):
                     season["season_title"],
                     season["episode_count"],
                     json.dumps(season["episode_numbers"]),
-                    season["newest_date"],
+                    json.dumps(season["episode_dates"]),
                 ),
             )
     conn.commit()
@@ -281,20 +281,16 @@ def get_shows(conn, run_id):
             "plex_web_url": row["plex_web_url"],
             "match_key": row["match_key"],
             "external_ids": json.loads(row["external_ids"] or "{}"),
-            "newest_date": None,
-            "newest_episode": None,
+            "episodes": {},
         }
     seasons = conn.execute(
         "SELECT seasons.* FROM seasons JOIN shows ON shows.id = seasons.show_id WHERE shows.scan_run_id = ? AND season_number > 0",
         (run_id,),
     )
     for season in seasons:
-        show = shows[season["show_id"]]
-        numbers = json.loads(season["episode_numbers"] or "[]")
-        if season["newest_date"]:
-            show["newest_date"] = max(show["newest_date"] or "", season["newest_date"])
-        if numbers:
-            show["newest_episode"] = max(show["newest_episode"] or (0, 0), (season["season_number"], numbers[-1]))
+        dates = json.loads(season["episode_dates"] or "{}")
+        for number in json.loads(season["episode_numbers"] or "[]"):
+            shows[season["show_id"]]["episodes"][season["season_number"], number] = dates.get(str(number))
     return list(shows.values())
 
 
@@ -334,6 +330,11 @@ def save_links(conn, links):
         "INSERT INTO air_links (match_key, tvmaze_id) VALUES (?, ?) ON CONFLICT(match_key) DO UPDATE SET tvmaze_id = excluded.tvmaze_id",
         links.items(),
     )
+    conn.commit()
+
+
+def drop_links(conn, match_keys):
+    conn.executemany("DELETE FROM air_links WHERE match_key = ?", [(match_key,) for match_key in match_keys])
     conn.commit()
 
 

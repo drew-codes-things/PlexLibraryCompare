@@ -4,8 +4,29 @@ const ROWS_ON_A_PAGE = 50;
 const POLL_WHILE_WORKING = 1000;
 const POLL_WHILE_IDLE = 15000;
 const COPIED_SHOWN_FOR = 1500;
+const VIEW_KEY = `view of ${window.location.pathname}${window.location.search}`;
 
 const byId = id => document.getElementById(id);
+let describeView = () => null;
+
+function reloadWithSameView() {
+  try {
+    sessionStorage.setItem(VIEW_KEY, JSON.stringify(describeView()));
+  } catch {
+    console.warn('The view could not be kept');
+  }
+  window.location.reload();
+}
+
+function takeKeptView() {
+  try {
+    const kept = JSON.parse(sessionStorage.getItem(VIEW_KEY));
+    sessionStorage.removeItem(VIEW_KEY);
+    return kept;
+  } catch {
+    return null;
+  }
+}
 
 function setUpList() {
   const table = byId('list');
@@ -40,23 +61,37 @@ function setUpList() {
     }));
   }
 
-  function sortBy(head) {
-    const descending = head.getAttribute('aria-sort') === 'ascending';
+  function sortBy(head, descending) {
     [...table.tHead.rows[0].cells].forEach(cell => cell.hasAttribute('aria-sort') && cell.setAttribute('aria-sort', 'none'));
     head.setAttribute('aria-sort', descending ? 'descending' : 'ascending');
-    const textOf = row => row.cells[head.cellIndex].textContent.trim();
+    const textOf = row => row.cells[head.cellIndex].dataset.sort ?? row.cells[head.cellIndex].textContent.trim();
     const sorted = [...body.rows].sort((a, b) => textOf(a).localeCompare(textOf(b), undefined, { numeric: true, sensitivity: 'base' }));
     body.append(...(descending ? sorted.reverse() : sorted));
-    page = 0;
-    show();
   }
 
   table.tHead.addEventListener('click', event => {
     const button = event.target.closest('.sort');
-    if (button) sortBy(button.closest('th'));
+    if (!button) return;
+    const head = button.closest('th');
+    sortBy(head, head.getAttribute('aria-sort') === 'ascending');
+    page = 0;
+    show();
   });
   search.addEventListener('input', () => { page = 0; show(); });
   onlyDifferent?.addEventListener('change', () => { page = 0; show(); });
+
+  const heads = [...table.tHead.rows[0].cells];
+  describeView = () => {
+    const sorted = heads.findIndex(head => ['ascending', 'descending'].includes(head.getAttribute('aria-sort')));
+    return { words: search.value, onlyDifferent: onlyDifferent?.checked, page, sorted, descending: heads[sorted]?.getAttribute('aria-sort') === 'descending' };
+  };
+  const kept = takeKeptView();
+  if (kept) {
+    search.value = kept.words;
+    if (onlyDifferent) onlyDifferent.checked = kept.onlyDifferent;
+    if (heads[kept.sorted]) sortBy(heads[kept.sorted], kept.descending);
+    page = kept.page;
+  }
   show();
 }
 
@@ -76,12 +111,6 @@ function setUpCopying() {
   });
 }
 
-function showLocalTimes() {
-  document.querySelectorAll('time').forEach(time => {
-    time.textContent = new Date(time.dateTime).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
-  });
-}
-
 function setUpChecking() {
   const button = byId('check-button');
   const text = byId('check-text');
@@ -94,18 +123,24 @@ function setUpChecking() {
     return status.scan_wanted ? 'Starting' : '';
   }
 
+  function describePhase(status) {
+    if (status.scan_wanted) return 'Checking your libraries';
+    return status.doing ? 'Updating air dates' : '';
+  }
+
   function isInUse() {
-    return Boolean(byId('search')?.value) || document.activeElement?.matches('input[type=search], select');
+    return document.activeElement?.matches('input[type=search], select');
   }
 
   function render(status) {
     const isNew = status.finished !== finishedWhenLoaded;
     if (isNew && !status.doing && !status.scan_wanted) {
-      if (!isInUse()) return window.location.reload();
+      if (!isInUse()) return reloadWithSameView();
       text.textContent = 'New results: reload the page to see them';
     } else {
       text.textContent = describe(status);
     }
+    if (byId('check-phase').textContent !== describePhase(status)) byId('check-phase').textContent = describePhase(status);
     button.disabled = status.scan_wanted;
     byId('bar').hidden = !status.doing;
     byId('bar-fill').style.width = status.total ? `${100 * status.done / status.total}%` : '0';
@@ -143,7 +178,6 @@ function setUpChecking() {
   poll();
 }
 
-showLocalTimes();
 setUpList();
 setUpCopying();
 setUpChecking();

@@ -11,7 +11,7 @@
 {% macro chips(texts, kind='') %}{% for text in texts %}<span class="chip {{ kind }}">{{ text }}</span>{% endfor %}{% endmacro %}
 
 {% macro title_cell(title, year) %}
-<td class="title"><span>{{ title }}</span>{% if year %} <span class="year">{{ year }}</span>{% endif %}
+<td class="title" data-sort="{{ title }}"><span>{{ title }}</span>{% if year %} <span class="year">{{ year }}</span>{% endif %}
   <button type="button" class="copy" data-copy="{{ title }}" aria-label="Copy the title {{ title }}">Copy</button></td>
 {% endmacro %}
 

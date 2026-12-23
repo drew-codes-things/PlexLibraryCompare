@@ -300,6 +300,7 @@ def tabs_for(pair, is_movies):
 
 def render_page(template, active_tab, load):
     pair = chosen_pair()
+    finished = checker.status()["finished"]
     with db.connect() as conn:
         db.claim_old_runs(conn, library_pairs())
         run = db.get_latest_run(conn, pair, status="success")
@@ -325,7 +326,7 @@ def render_page(template, active_tab, load):
         air_dates_checked_at=checked_at,
         air_dates_error=air_error,
         csrf_token=get_csrf_token(),
-        finished=checker.status()["finished"],
+        finished=finished,
         can_sign_out=sign_in_method() == "builtin",
     )
 

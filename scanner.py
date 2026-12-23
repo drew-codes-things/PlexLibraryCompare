@@ -13,14 +13,14 @@ def extract_seasons(show):
             continue
         episodes = season.episodes()
         episode_numbers = sorted(e.index for e in episodes if e.index is not None)
-        aired_on = sorted(e.originallyAvailableAt.date().isoformat() for e in episodes if e.originallyAvailableAt)
+        episode_dates = {e.index: e.originallyAvailableAt.date().isoformat() for e in episodes if e.index is not None and e.originallyAvailableAt}
         seasons.append({
             "season_rating_key": season.ratingKey,
             "season_number": season.index,
             "season_title": season.title,
             "episode_count": len(episodes),
             "episode_numbers": episode_numbers,
-            "newest_date": aired_on[-1] if aired_on else None,
+            "episode_dates": episode_dates,
         })
     return seasons
 

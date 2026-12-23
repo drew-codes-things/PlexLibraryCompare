@@ -3,6 +3,8 @@ from types import SimpleNamespace
 
 import pytest
 
+import plexapi
+
 import db
 import scan
 from settings import LibraryPair
@@ -42,7 +44,7 @@ def run(tmp_path, monkeypatch):
     return start
 
 
-def test_shows_keep_their_ids_and_newest_date(run):
+def test_shows_keep_their_ids_and_episode_dates(run):
     show = plex_item("Made Up", [plex_season(None), plex_season(0, plex_episode(1, 22)), plex_season(1, plex_episode(1, 1), plex_episode(2, 8), plex_episode(None, None))],
                      ["plex://show/1", "tvdb://111", "imdb://tt222"])
     pair = LibraryPair(1, "Low", "High")
@@ -51,7 +53,11 @@ def test_shows_keep_their_ids_and_newest_date(run):
     with db.connect() as conn:
         saved, = db.get_shows(conn, summary["run_id"])
         assert db.get_latest_run(conn, pair)["media_type"] == "show"
-    assert (saved["external_ids"], saved["newest_date"], saved["newest_episode"]) == ({"tvdb": "111", "imdb": "tt222"}, "2026-12-08", (1, 2))
+    assert (saved["external_ids"], saved["episodes"]) == ({"tvdb": "111", "imdb": "tt222"}, {(1, 1): "2026-12-01", (1, 2): "2026-12-08"})
+
+
+def test_plexapi_does_not_ask_again_for_every_empty_value():
+    assert plexapi.CONFIG.get("plexapi.autoreload", True, bool) is False
 
 
 def test_movies_are_compared_with_their_best_quality(run):

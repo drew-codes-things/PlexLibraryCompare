@@ -5,6 +5,7 @@ import urllib.error
 
 import pytest
 
+import tvmaze
 from tvmaze import SECONDS_BETWEEN_REQUESTS, SECONDS_WHEN_BUSY, TvMaze, TvMazeError
 
 
@@ -80,6 +81,37 @@ def test_a_busy_site_is_asked_again_and_given_up_in_the_end():
     assert SECONDS_WHEN_BUSY in site.waits
     with pytest.raises(TvMazeError, match="busy"):
         Site(*[refusal(429)] * 4).client.show(7)
+
+
+def test_a_slow_or_endless_answer_is_given_up(monkeypatch):
+    clock = iter(range(0, 10_000, 50))
+    slow = Answer(show())
+    slow.read1 = lambda size: b" "
+    with pytest.raises(TvMazeError, match="too long"):
+        TvMaze(open_url=lambda *args, **kwargs: slow, sleep=lambda seconds: None, clock=lambda: next(clock)).show(7)
+    monkeypatch.setattr(tvmaze, "LARGEST_ANSWER_BYTES", 10)
+    with pytest.raises(TvMazeError, match="more than expected"):
+        Site(Answer(show())).client.show(7)
+
+
+@pytest.mark.parametrize("answer", [{"name": "error"}, [], show(), show(_embedded=None), show(name=None, _embedded={"episodes": []})])
+def test_an_odd_answer_about_a_show_is_a_tvmaze_error(answer):
+    with pytest.raises(TvMazeError):
+        Site(Answer(answer)).client.show(7)
+
+
+def test_a_broken_zip_or_list_is_a_tvmaze_error():
+    broken = Answer([], zipped=True)
+    broken.getbuffer()[10:12] = b"\xff\xff"
+    for answer in (broken, Answer({"message": "error"}), Answer(None)):
+        with pytest.raises(TvMazeError):
+            Site(answer).client.shows_with_upcoming_episodes()
+
+
+@pytest.mark.parametrize("changes", [{"airstamp": "2026-12-24T11:00:00"}, {"airstamp": "soon"}, {"airstamp": None}, {"airdate": ""}, {"season": None}, {"number": "2"}])
+def test_an_episode_without_a_sure_time_or_number_is_left_out(changes):
+    schedule = [None, {"_embedded": None}, episode(_embedded={"show": None}), episode(**changes, _embedded={"show": show()})]
+    assert Site(Answer(schedule)).client.shows_with_upcoming_episodes() == []
 
 
 def test_a_missing_show_is_none_and_other_faults_are_said():

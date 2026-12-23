@@ -74,3 +74,6 @@ class Checker:
                 db.set_note(conn, "air_dates_error", None)
             except TvMazeError as error:
                 db.set_note(conn, "air_dates_error", str(error))
+            except Exception:
+                logging.exception("The air dates were not updated")
+                db.set_note(conn, "air_dates_error", "Something went wrong; the app's log says what.")

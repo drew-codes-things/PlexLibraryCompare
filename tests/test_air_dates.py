@@ -16,9 +16,13 @@ def episode(number, days, season=1, has_time=True):
     return {"season": season, "number": number, "name": "", "date": airs_at.date().isoformat(), "airs_at": airs_at.isoformat(), "has_time": has_time}
 
 
-def library_show(title="Made Up", year=2025, library="Shows", ids=None, newest_date=None, newest_episode=None):
+def day(days):
+    return (NOW + timedelta(days=days)).date().isoformat()
+
+
+def library_show(title="Made Up", year=2025, library="Shows", ids=None, episodes=None):
     return {"title": title, "year": year, "library_name": library, "plex_web_url": "https://app.plex.tv/x", "match_key": f"{title.lower()}::{year}",
-            "external_ids": ids or {}, "newest_date": newest_date, "newest_episode": newest_episode}
+            "external_ids": ids or {}, "episodes": episodes or {}}
 
 
 def entry(tvmaze_id, name="Made Up", year=2025, tvdb=None, imdb=None):
@@ -41,6 +45,11 @@ def test_a_show_with_another_id_is_not_linked_by_its_name():
     assert linked(library_show(ids={"tvdb": "999"}), entry(1, tvdb="111")) is None
 
 
+def test_an_id_that_the_list_lacks_does_not_stand_in_the_way():
+    assert linked(library_show(ids={"tvdb": "999"}), entry(1)) == 1
+    assert linked(library_show(ids={"imdb": "tt9"}), entry(1, imdb="tt1")) is None
+
+
 def test_the_name_counts_only_with_the_same_year_and_one_match():
     assert linked(library_show(title="Made-Up!"), entry(1)) == 1
     assert linked(library_show(year=1999), entry(1)) is None
@@ -50,18 +59,34 @@ def test_the_name_counts_only_with_the_same_year_and_one_match():
 
 def test_new_episodes_go_by_date_when_plex_knows_it_even_if_numbers_differ():
     aired = [episode(1, -20, season=2), episode(2, -13, season=2), episode(3, -6, season=2), episode(4, 1, season=2)]
-    show = library_show(newest_date=(NOW - timedelta(days=14)).date().isoformat(), newest_episode=(1, 14))
+    show = library_show(episodes={(1, 13): day(-20), (1, 14): day(-14)})
     assert [found["number"] for found in air_dates.new_episodes(show, aired, NOW)] == [3]
 
 
 def test_new_episodes_go_by_number_without_dates():
     aired = [episode(1, -20), episode(2, -13), episode(3, -6), episode(4, 1)]
-    assert [found["number"] for found in air_dates.new_episodes(library_show(newest_episode=(1, 2)), aired, NOW)] == [3]
+    assert [found["number"] for found in air_dates.new_episodes(library_show(episodes={(1, 2): None}), aired, NOW)] == [3]
     assert len(air_dates.new_episodes(library_show(), aired, NOW)) == 3
 
 
+def test_owned_episodes_without_a_date_are_not_new():
+    aired = [episode(1, -90), episode(2, -83)] + [episode(number, -30 + 7 * number, season=2) for number in (1, 2, 3, 4)]
+    show = library_show(episodes={(1, 1): day(-90), (1, 2): day(-83), (2, 1): None, (2, 2): None, (2, 3): None})
+    assert [found["number"] for found in air_dates.new_episodes(show, aired, NOW)] == [4]
+
+
+def test_the_rest_of_a_season_that_came_out_in_one_day_is_new():
+    aired = [episode(number, -5) for number in range(1, 9)]
+    assert len(air_dates.new_episodes(library_show(episodes={(1, 1): day(-5)}), aired, NOW)) == 7
+
+
+def test_the_next_day_of_a_daily_show_is_new():
+    aired = [episode(number, number - 5) for number in range(1, 5)]
+    assert [found["number"] for found in air_dates.new_episodes(library_show(episodes={(1, 3): day(-2)}), aired, NOW)] == [4]
+
+
 def test_coming_up_puts_each_show_under_its_day():
-    shows = [library_show(title=name, newest_episode=(1, 1)) for name in ("Soon", "Tomorrow", "Week", "Late", "Unknown")]
+    shows = [library_show(title=name, episodes={(1, 1): None}) for name in ("Soon", "Tomorrow", "Week", "Late", "Unknown")]
     links = {show["match_key"]: number for number, show in enumerate(shows[:4])}
     air_shows = {number: air_show([episode(2, days, has_time=False)]) | {"tvmaze_id": number} for number, days in enumerate((0.2, 1, 6, 7))}
     result = air_dates.coming_up(shows, links, air_shows, NOW)
@@ -71,7 +96,7 @@ def test_coming_up_puts_each_show_under_its_day():
 
 
 def test_each_library_says_what_it_lacks():
-    shows = [library_show(newest_episode=(1, 1)), library_show(library="Shows - High", newest_episode=(1, 2))]
+    shows = [library_show(episodes={(1, 1): None}), library_show(library="Shows - High", episodes={(1, 2): None})]
     result = air_dates.coming_up(shows, {shows[0]["match_key"]: 7}, {7: air_show([episode(1, -9), episode(2, -2), episode(3, 5)])}, NOW)
     assert [(holding["library"], len(holding["new"])) for holding in result["to_add"][0]["holdings"]] == [("Shows", 1), ("Shows - High", 0)]
 
@@ -105,7 +130,7 @@ def conn(tmp_path, monkeypatch):
 def save_library(conn, *titles):
     run_id = db.start_scan_run(conn, PAIR)
     db.save_shows(conn, run_id, [library_show(title=title) | {"rating_key": 1, "quality": None, "seasons": [
-        {"season_rating_key": 1, "season_number": 1, "season_title": "Season 1", "episode_count": 1, "episode_numbers": [1], "newest_date": None}]}
+        {"season_rating_key": 1, "season_number": 1, "season_title": "Season 1", "episode_count": 1, "episode_numbers": [1], "episode_dates": {}}]}
         for title in titles])
     db.finish_scan_run(conn, run_id, "success", media_type="show")
 
@@ -134,6 +159,20 @@ def test_a_show_stays_followed_after_its_last_episode(conn):
     asked = len(client.asked)
     air_dates.refresh(conn, client, later + timedelta(hours=1))
     assert len(client.asked) == asked
+
+
+def test_one_broken_show_does_not_stop_the_others(conn):
+    save_library(conn, "Broken", "Made Up")
+    client = FakeClient({7: air_show([episode(2, 3)])}, [entry(1, name="Broken"), entry(7)])
+    air_dates.refresh(conn, client, NOW)
+    assert client.asked == ["schedule", 1, 7] and list(db.get_air_shows(conn)) == [7]
+
+
+def test_a_link_goes_when_the_id_turns_out_to_be_another(conn):
+    save_library(conn, "Made Up")
+    db.save_links(conn, {"made up::2025": 5, "gone::2025": 5})
+    air_dates.refresh(conn, FakeClient({}, [entry(5, name="Other")]), NOW)
+    assert db.get_links(conn) == {"gone::2025": 5}
 
 
 def test_a_failed_refresh_keeps_the_old_dates(conn):

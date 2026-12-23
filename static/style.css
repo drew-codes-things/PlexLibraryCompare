@@ -12,6 +12,7 @@ a:hover { color: var(--text); }
 .pair-form { min-width: 0; }
 .pair-form select { width: 100%; max-width: 340px; }
 .check { display: flex; align-items: center; gap: var(--s-3); margin-left: auto; min-width: 0; }
+.only-read { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .check-text { color: var(--muted); font-size: var(--fs-sm); text-align: right; }
 .bar { position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; }
 .bar-fill { height: 100%; width: 0; background: var(--accent); transition: width .3s var(--ease); }

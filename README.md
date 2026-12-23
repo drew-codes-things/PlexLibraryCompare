@@ -4,7 +4,7 @@
 
 **Compares two Plex libraries (a low-bitrate and a high-bitrate copy), shows what each one lacks, and tells you when the next episode of your shows comes out and which new episodes you don't have yet. Works with TV and movie libraries.**
 
-[![Python](https://img.shields.io/badge/python-3.9+-blue?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
+[![Python](https://img.shields.io/badge/python-3.10+-blue?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
 [![Flask](https://img.shields.io/badge/flask-web%20ui-lightgrey?style=flat-square&logo=flask)](https://flask.palletsprojects.com/)
 
 </div>
@@ -46,8 +46,9 @@ They are updated when the app starts, every hour while it runs
 announced show can take up to a day to appear, because TVmaze renews that list
 once a day.
 
-An episode counts as new when it aired after the newest one you have. Shows that
-have ended, or have no date announced, are not listed.
+An episode counts as new when it comes after the newest one you have, by season
+and episode number, or by date when Plex and TVmaze number a show differently.
+Times are those of the computer the app runs on. Shows that have ended, or have no date announced, are not listed.
 
 ---
 

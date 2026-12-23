@@ -23,7 +23,8 @@
   </form>
   {% endif %}
   <div class="check">
-    <p class="check-text" id="check-text" role="status"></p>
+    <p class="check-text" id="check-text"></p>
+    <p class="only-read" id="check-phase" role="status"></p>
     <form method="post" action="/scan?pair={{ pair.number }}" id="check-form">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <button class="btn" id="check-button">Recheck</button>

@@ -42,7 +42,7 @@
       <div class="card-body">
         {{ heading(item) }}
         <p class="line"><span class="chip chip-good">{{ item.next|code }}</span> {{ item.countdown }}</p>
-        <p class="faint">{{ item.day|day }}{% if item.next.has_time %}, <time datetime="{{ item.next.airs_at }}">{{ item.next.airs_at|clock }}</time>{% endif %}{% if item.air_show.channel %}, {{ item.air_show.channel }}{% endif %}</p>
+        <p class="faint">{{ item.day|day }}{% if item.next.has_time %}, {{ item.next.airs_at|clock }}{% endif %}{% if item.air_show.channel %}, {{ item.air_show.channel }}{% endif %}</p>
         <p class="faint">In {{ item.holdings|map(attribute='library')|join(' and ') }}</p>
       </div>
     </li>
