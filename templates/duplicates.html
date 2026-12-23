@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% from "macros.html" import list_tools, sort_head, pages %}
+{% block content %}
+{% if groups %}
+<section class="panel">
+  {% call list_tools('Search by title or year', groups|length) %}{% endcall %}
+  <div class="scroll">
+  <table id="list">
+    <thead><tr>{{ sort_head('Title') }}{{ sort_head('Library') }}{{ sort_head('Copies') }}<th scope="col">Open in Plex</th></tr></thead>
+    <tbody>
+    {% for group in groups %}
+    <tr data-search="{{ (group['items'][0].title ~ ' ' ~ (group.year or ''))|lower }}">
+      <td class="title">{{ group['items'][0].title }}{% if group.year %} <span class="year">{{ group.year }}</span>{% endif %}</td>
+      <td>{{ group.library_name }}</td>
+      <td>{{ group.count }}</td>
+      <td class="links">{% for item in group['items'] %}<a class="btn btn-quiet btn-small" href="{{ item.plex_web_url }}" target="_blank" rel="noopener noreferrer">Copy {{ loop.index }}</a>{% endfor %}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {{ pages() }}
+</section>
+{% else %}
+<p class="empty">No duplicates: every title is in each library once.</p>
+{% endif %}
+{% endblock %}

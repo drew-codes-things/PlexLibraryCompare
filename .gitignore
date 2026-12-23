@@ -11,3 +11,5 @@ plex_compare.db-shm
 *.db
 owner.json
 secret_key
+.claude/scratchpad.md
+.claude/scratch/

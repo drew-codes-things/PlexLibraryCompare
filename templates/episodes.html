@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% from "macros.html" import list_tools, sort_head, chips, title_cell, open_links, pages %}
+{% block content %}
+{% if rows %}
+<section class="panel">
+  {% call list_tools('Search by title or year', rows|length) %}{% endcall %}
+  <div class="scroll">
+  <table id="list">
+    <thead><tr>{{ sort_head('Title') }}{{ sort_head('Season') }}{{ sort_head('Missing in ' ~ pair.high) }}{{ sort_head('Missing in ' ~ pair.low) }}<th scope="col">Open in Plex</th></tr></thead>
+    <tbody>
+    {% for row in rows %}
+    <tr data-search="{{ (row.title ~ ' ' ~ (row.year or ''))|lower }}">
+      {{ title_cell(row.title, row.year) }}
+      <td>{{ row.season_number or 'Specials' }}</td>
+      <td>{{ chips(row.missing_in_high|episodes, 'chip-bad') }}</td>
+      <td>{{ chips(row.missing_in_low|episodes, 'chip-bad') }}</td>
+      {{ open_links(row, pair) }}
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {{ pages() }}
+</section>
+{% else %}
+<p class="empty">No gaps: every season that is in both libraries has the same episodes.</p>
+{% endif %}
+{% endblock %}

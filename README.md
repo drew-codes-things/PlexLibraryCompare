@@ -2,7 +2,7 @@
 
 # Plex Library Compare
 
-**Scans two Plex show libraries (a low-bitrate and a high-bitrate copy), compares them season-by-season, and serves a searchable dashboard of mismatches and duplicates. Works with any two show libraries - defaults to comparing anime libraries.**
+**Compares two Plex libraries (a low-bitrate and a high-bitrate copy), shows what each one lacks, and tells you when the next episode of your shows comes out and which new episodes you don't have yet. Works with TV and movie libraries.**
 
 [![Python](https://img.shields.io/badge/python-3.9+-blue?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
 [![Flask](https://img.shields.io/badge/flask-web%20ui-lightgrey?style=flat-square&logo=flask)](https://flask.palletsprojects.com/)
@@ -13,39 +13,54 @@
 
 ## Overview
 
-**Run it with one command: `python app.py`.** It connects to Plex via
-`plexapi`, scans two library sections, and compares which shows and seasons
-exist in each. Point `LOW_LIBRARY_NAME` / `HIGH_LIBRARY_NAME` at any two Plex
-**show** libraries you want to compare - regular TV, anime, whatever - they
-default to `Anime Shows` / `Anime Shows - High`. The scan-and-compare logic
-lives in `scan.py`, which `app.py` calls automatically in the background (on
-first run, and whenever you click **Scan Now**), writing results to a local
-SQLite database (`plex_compare.db`). The dashboard reads that database:
-season mismatches, high-only shows, low-only shows, and duplicate entries,
-each with search/sort/pagination and "Copy title" / "Open in Plex" actions.
+**Run it with one command: `python app.py`.** It reads two Plex libraries,
+compares them, looks up air dates, and shows the result on a web page:
 
-Note: the comparison is season-based, so it only applies to **show/series**
-libraries (anything with `.seasons()` in Plex) - not movie libraries.
+- **Coming up** - first the episodes that are out but not in your library
+  yet, then the next episode of each show: today, tomorrow, this week, later
+- **Seasons** and **Episodes** - what one library has and the other lacks
+- **Only in ...** - titles that are in just one of the two
+- **Duplicates** - titles that are in the same library more than once
+- **In both** - for movie libraries: the quality of each copy
+
+`LOW_LIBRARY_NAME` / `HIGH_LIBRARY_NAME` can be any two libraries of the same
+kind: TV with TV, or movies with movies. Add `LOW_LIBRARY_NAME_2` /
+`HIGH_LIBRARY_NAME_2` (then `_3` and so on) for more pairs and pick one at the
+top of the page.
+
+It only reads from Plex. It never adds, changes or deletes anything there.
+
+---
+
+## Air dates
+
+Air dates come from [TVmaze](https://www.tvmaze.com/) (free, no account,
+[CC BY-SA](https://creativecommons.org/licenses/by-sa/4.0/)). The app downloads
+TVmaze's list of all announced episodes and looks for your shows in it on your
+own computer, by the TVDB or IMDb id that Plex keeps, or else by exact title and
+year. After that it asks TVmaze only for the shows it found, by number. Your
+list of shows is not sent.
+
+They are updated when the app starts, every hour while it runs
+(`AIR_DATE_REFRESH_MINUTES`), and before and after every **Recheck**. A newly
+announced show can take up to a day to appear, because TVmaze renews that list
+once a day.
+
+An episode counts as new when it aired after the newest one you have. Shows that
+have ended, or have no date announced, are not listed.
 
 ---
 
 ## How It Works
-
-```
-python app.py  ->  runs scan.py in the background (first run + "Scan Now")
-                ->  scan both Plex libraries -> compare seasons -> plex_compare.db
-                ->  serves web dashboard (6 tabs) reading plex_compare.db
-```
 
 ### scan.py
 
 - Connects to Plex using `PLEX_TOKEN` (your personal Plex account token) and
   `PLEX_SERVER_NAME` (resolved via `MyPlexAccount`, so you don't need to know
   the server's IP/URL)
-- Resolves the two library sections named by `LOW_LIBRARY_NAME` and
-  `HIGH_LIBRARY_NAME`
-- Scans every show and season in both libraries, with a `tqdm` progress bar
-  per library so you can see it's working on large libraries
+- Reads every pair of libraries named in `.env`, with a `tqdm` progress bar
+  per library so you can see it's working on large libraries. A pair that
+  cannot be read is reported and does not stop the others
 - Normalizes titles (case, punctuation, whitespace, unicode) and matches shows
   across libraries by title + year
 - Computes, per show: `match_complete`, `season_mismatch`, `missing_in_high`
@@ -57,6 +72,7 @@ python app.py  ->  runs scan.py in the background (first run + "Scan Now")
 - Finds duplicate shows within the same library (same normalized title + year)
 - Writes everything to `plex_compare.db` under one `scan_runs` row, so each
   scan is a clean, inspectable snapshot
+- Updates the air dates
 
 You normally don't need to run this directly - `app.py` runs it for you (see
 below). It's here as a standalone entrypoint for scheduled scans (e.g.
@@ -71,26 +87,12 @@ python scan.py
 
 **This is the only command you need day-to-day: `python app.py`.**
 
-- On startup, if the database has no completed scan yet, it automatically
-  kicks off a scan in the background (same `run_scan()` as `scan.py`), so a
-  first-time run doesn't need a separate manual step
+- On startup, if a pair has not been read yet (or only by an older version),
+  it is read in the background
 - Flask server binding to `BIND_HOST` (default `127.0.0.1`) on `PORT`
   (default `5001`)
-- Six tabs, each a sortable/searchable/paginated table read from the latest
-  successful scan:
-  - **Missing Seasons** - shows present in both libraries, with per-season
-    match status
-  - **Episode Gaps** - seasons present in both libraries but with a different
-    episode count, listing the exact episode numbers missing on each side
-  - **High Only** - shows that exist only in the high-bitrate library
-  - **Low Only** - shows that exist only in the low-bitrate library
-  - **Duplicates** - shows that appear more than once in the same library
-  - **Scan Status** - last run time, show counts, and any error
-- **Scan Now** button in the header triggers another background scan without
-  blocking the UI, whenever you want fresher data - a live progress bar next
-  to the button (polling `/scan-progress`) shows which library is being
-  scanned and how far through it is, on every page, and the page auto-reloads
-  once the scan finishes
+- **Recheck** in the header reads Plex and the air dates again. Progress is
+  shown at the top of every page, and the page updates when it is done
 - Copy title (clipboard) and Open in Plex (direct deep link via
   `getWebURL()`) actions on every row
 - Its own sign-in, on by default (see [First run and sign-in](#first-run-and-sign-in));
@@ -121,6 +123,9 @@ PLEX_SERVER_NAME=YourServerName
 
 LOW_LIBRARY_NAME=Anime Shows
 HIGH_LIBRARY_NAME=Anime Shows - High
+LOW_LIBRARY_NAME_2=
+HIGH_LIBRARY_NAME_2=
+AIR_DATE_REFRESH_MINUTES=60
 
 WEB_USERNAME=
 WEB_PASSWORD=
@@ -129,9 +134,7 @@ PORT=5001
 ALLOW_INSECURE=false
 ```
 
-`LOW_LIBRARY_NAME`/`HIGH_LIBRARY_NAME` can point at any two show libraries -
-e.g. `TV Shows` / `TV Shows - High` - not just anime. Leave `WEB_USERNAME`
-and `WEB_PASSWORD` empty to use the app's own sign-in.
+Leave `WEB_USERNAME` and `WEB_PASSWORD` empty to use the app's own sign-in.
 
 ### 3. Start the app
 
@@ -140,11 +143,9 @@ python app.py
 ```
 
 Then open `http://127.0.0.1:5001` in your browser and make the owner
-account (see below). The first time you run this, there's no data yet, so it kicks off a scan in the background
-automatically - refresh the page in a minute or two once it finishes. After
-that, use the **Scan Now** button whenever you want fresher data. That's the
-whole workflow - you never need to run `scan.py` by hand unless you want it
-on a Task Scheduler/cron schedule instead (see [Windows Deployment](#windows-deployment)).
+account (see below). The first check starts by itself and can take several
+minutes with large libraries. After that, press **Recheck** whenever you have
+added something. Keep the app running for hourly air dates.
 
 ### First run and sign-in
 
@@ -223,8 +224,10 @@ Other ways to sign in:
 |---|---|---|
 | `PLEX_TOKEN` | required | Your personal Plex `X-Plex-Token` |
 | `PLEX_SERVER_NAME` | required | Name of your Plex server resource (as shown in your Plex account) |
-| `LOW_LIBRARY_NAME` | `Anime Shows` | First show library section name |
-| `HIGH_LIBRARY_NAME` | `Anime Shows - High` | Second show library section name |
+| `LOW_LIBRARY_NAME` | `Anime Shows` | First library to compare |
+| `HIGH_LIBRARY_NAME` | `Anime Shows - High` | Second library, of the same kind |
+| `LOW_LIBRARY_NAME_2`, `HIGH_LIBRARY_NAME_2`, `_3` ... | _(empty)_ | More pairs to compare |
+| `AIR_DATE_REFRESH_MINUTES` | `60` | How often air dates are updated while the app runs (15 or more) |
 | `WEB_USERNAME` | _(empty)_ | HTTP Basic Auth username instead of the own sign-in (leave blank to use the own sign-in) |
 | `WEB_PASSWORD` | _(empty)_ | HTTP Basic Auth password |
 | `BIND_HOST` | `127.0.0.1` | Host to bind the Flask server to |
@@ -234,7 +237,7 @@ Other ways to sign in:
 | `TRUSTED_PROXIES` | _(empty)_ | Own sign-in only: addresses or private networks of a reverse proxy in front, comma separated; their `X-Forwarded-For` gives the visitor's address to the lockout |
 | `ALLOWED_HOSTS` | _(empty)_ | Own sign-in and `ALLOW_INSECURE=true` (not Basic Auth): the only host names the app answers on, comma separated (others get 421). Empty: `localhost`, `127.0.0.1`, `[::1]`, IP addresses and this machine's own name |
 | `SESSION_COOKIE_SECURE` | `false` | Mark the session cookie `Secure` (only enable if served over HTTPS, e.g. behind a TLS-terminating reverse proxy) |
-| `SECRET_KEY` | _(random per start)_ | Flask session key and the key that signs the own sign-in's cookie. Set it to any long random string so the CSRF token behind **Scan Now** survives restarts. Without it the sign-in key is kept in `secret_key` next to `plex_compare.db`. With the own sign-in a key shorter than 32 bytes stops the app at start-up |
+| `SECRET_KEY` | _(random per start)_ | Flask session key and the key that signs the own sign-in's cookie. Set it to any long random string so the CSRF token behind **Recheck** survives restarts. Without it the sign-in key is kept in `secret_key` next to `plex_compare.db`. With the own sign-in a key shorter than 32 bytes stops the app at start-up |
 | `PLEX_COMPARE_DB_PATH` | `plex_compare.db` (next to `db.py`) | Override where the SQLite database file is stored. The owner account (`owner.json`) and `secret_key` live in the same folder |
 
 ---
@@ -245,10 +248,10 @@ Other ways to sign in:
 2. Set `PLEX_TOKEN` / `PLEX_SERVER_NAME` and the rest in `.env`
 3. Run `python app.py` continuously (or as a Windows service via NSSM) - that's
    the only process you need; it scans on first run and whenever you click
-   **Scan Now**
+   **Recheck**
 
 Optional: if you'd rather have fresh data waiting on a schedule instead of
-clicking Scan Now, add a Task Scheduler entry that runs `python scan.py` on
+clicking Recheck, add a Task Scheduler entry that runs `python scan.py` on
 its own (e.g. nightly). `app.py` always reads whatever the most recent
 successful scan wrote, regardless of which process triggered it.
 

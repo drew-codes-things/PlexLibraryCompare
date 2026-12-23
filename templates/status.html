@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block content %}
+<dl class="facts">
+  <div><dt>{{ pair.low }}</dt><dd>{{ run.low_show_count }}</dd></div>
+  <div><dt>{{ pair.high }}</dt><dd>{{ run.high_show_count }}</dd></div>
+</dl>
+<section class="panel">
+  <h2>Last checks</h2>
+  <p>Libraries: {{ run.finished_at|when }}</p>
+  {% if not is_movies %}
+  <p>Air dates: {{ air_dates_checked_at|when or 'not yet' }}{% if air_dates_error %}. The last try did not work: {{ air_dates_error }}{% endif %}</p>
+  {% endif %}
+</section>
+{% endblock %}

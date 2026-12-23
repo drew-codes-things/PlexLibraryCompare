@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#19191c">
+  <title>{{ page_title }} - Plex Library Compare</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='starfire-family.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <script src="{{ url_for('static', filename='app.js') }}" defer></script>
+</head>
+<body data-finished="{{ finished }}">
+<header class="topbar">
+  <a class="wordmark" href="/">Plex Library <span>Compare</span></a>
+  {% if pairs|length > 1 %}
+  <form class="pair-form" method="get" action="/{{ active_tab }}">
+    <select name="pair" id="pair" aria-label="Libraries to compare">
+      {% for choice in pairs %}
+      <option value="{{ choice.number }}"{% if choice.number == pair.number %} selected{% endif %}>{{ choice.low }} / {{ choice.high }}</option>
+      {% endfor %}
+    </select>
+    <noscript><button class="btn btn-quiet">Show</button></noscript>
+  </form>
+  {% endif %}
+  <div class="check">
+    <p class="check-text" id="check-text" role="status"></p>
+    <form method="post" action="/scan?pair={{ pair.number }}" id="check-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button class="btn" id="check-button">Recheck</button>
+    </form>
+    {% if can_sign_out %}<a class="btn btn-quiet" href="/signout">Sign out</a>{% endif %}
+  </div>
+  <div class="bar" id="bar" hidden><div class="bar-fill" id="bar-fill"></div></div>
+</header>
+
+<main class="container">
+  <nav class="tabs" aria-label="Pages">
+    {% for slug, label in tabs %}
+    <a class="tab" href="/{{ slug }}?pair={{ pair.number }}"{% if slug == active_tab %} aria-current="page"{% endif %}>{{ label }}</a>
+    {% endfor %}
+  </nav>
+  {% if last_run and last_run.status == 'error' %}
+  <p class="notice notice-bad">The last check did not work: {{ last_run.error_message }}</p>
+  {% endif %}
+  {% if run %}
+    {% block content %}{% endblock %}
+  {% else %}
+    <p class="empty">Nothing has been checked yet. The first check starts by itself; you can also press Recheck.</p>
+  {% endif %}
+</main>
+<footer class="foot">
+  {% if run %}Libraries checked {{ run.finished_at|when }}.{% endif %}
+  {% if air_dates_checked_at and not is_movies %}Air dates checked {{ air_dates_checked_at|when }}, from <a href="https://www.tvmaze.com/" target="_blank" rel="noopener noreferrer">TVmaze</a>.{% endif %}
+</footer>
+</body>
+</html>

@@ -72,6 +72,8 @@ def compare_libraries(low_shows, high_shows):
                 "high_exists": False,
                 "plex_url_low": low["plex_web_url"],
                 "plex_url_high": None,
+                "low_quality": low.get("quality"),
+                "high_quality": None,
             })
             continue
 
@@ -90,6 +92,8 @@ def compare_libraries(low_shows, high_shows):
                 "high_exists": True,
                 "plex_url_low": None,
                 "plex_url_high": high["plex_web_url"],
+                "low_quality": None,
+                "high_quality": high.get("quality"),
             })
             continue
 
@@ -116,6 +120,8 @@ def compare_libraries(low_shows, high_shows):
             "high_exists": True,
             "plex_url_low": low["plex_web_url"],
             "plex_url_high": high["plex_web_url"],
+            "low_quality": low.get("quality"),
+            "high_quality": high.get("quality"),
         })
 
     return results

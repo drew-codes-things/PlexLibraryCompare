@@ -72,11 +72,35 @@ CREATE TABLE IF NOT EXISTS duplicates (
     items_json TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_duplicates_scan_run ON duplicates(scan_run_id);
+
+CREATE TABLE IF NOT EXISTS air_shows (
+    tvmaze_id INTEGER PRIMARY KEY,
+    details TEXT NOT NULL,
+    checked_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS air_links (
+    match_key TEXT PRIMARY KEY,
+    tvmaze_id INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS notes (
+    name TEXT PRIMARY KEY,
+    value TEXT
+);
 """
+
+ADDED_COLUMNS = {
+    "scan_runs": {"low_library": "TEXT", "high_library": "TEXT", "media_type": "TEXT"},
+    "shows": {"external_ids": "TEXT", "quality": "TEXT"},
+    "seasons": {"newest_date": "TEXT"},
+    "comparisons": {"low_quality": "TEXT", "high_quality": "TEXT"},
+}
+BUSY_TIMEOUT_SECONDS = 30
 
 
 def get_connection():
-    conn = sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(DB_PATH, timeout=BUSY_TIMEOUT_SECONDS)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA foreign_keys=ON")
@@ -85,6 +109,11 @@ def get_connection():
 
 def init_db(conn):
     conn.executescript(SCHEMA)
+    for table, columns in ADDED_COLUMNS.items():
+        present = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
+        for name, kind in columns.items():
+            if name not in present:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
     conn.commit()
 
 
@@ -102,22 +131,22 @@ def _now():
     return datetime.now(timezone.utc).isoformat()
 
 
-def start_scan_run(conn):
+def start_scan_run(conn, pair):
     cur = conn.execute(
-        "INSERT INTO scan_runs (started_at, status) VALUES (?, 'running')",
-        (_now(),),
+        "INSERT INTO scan_runs (started_at, status, low_library, high_library) VALUES (?, 'running', ?, ?)",
+        (_now(), pair.low, pair.high),
     )
     conn.commit()
     return cur.lastrowid
 
 
-def finish_scan_run(conn, run_id, status, error_message=None, low_show_count=None, high_show_count=None):
+def finish_scan_run(conn, run_id, status, error_message=None, low_show_count=None, high_show_count=None, media_type=None):
     conn.execute(
         """UPDATE scan_runs
            SET finished_at = ?, status = ?, error_message = ?,
-               low_show_count = ?, high_show_count = ?
+               low_show_count = ?, high_show_count = ?, media_type = ?
            WHERE id = ?""",
-        (_now(), status, error_message, low_show_count, high_show_count, run_id),
+        (_now(), status, error_message, low_show_count, high_show_count, media_type, run_id),
     )
     conn.commit()
 
@@ -125,8 +154,9 @@ def finish_scan_run(conn, run_id, status, error_message=None, low_show_count=Non
 def save_shows(conn, run_id, shows_with_match_key):
     for show in shows_with_match_key:
         cur = conn.execute(
-            """INSERT INTO shows (scan_run_id, rating_key, title, year, library_name, plex_web_url, match_key)
-               VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            """INSERT INTO shows (scan_run_id, rating_key, title, year, library_name, plex_web_url, match_key,
+                                  external_ids, quality)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 run_id,
                 show["rating_key"],
@@ -135,14 +165,16 @@ def save_shows(conn, run_id, shows_with_match_key):
                 show["library_name"],
                 show["plex_web_url"],
                 show["match_key"],
+                json.dumps(show["external_ids"]),
+                show["quality"],
             ),
         )
         show_id = cur.lastrowid
         for season in show["seasons"]:
             conn.execute(
                 """INSERT INTO seasons
-                   (show_id, season_rating_key, season_number, season_title, episode_count, episode_numbers)
-                   VALUES (?, ?, ?, ?, ?, ?)""",
+                   (show_id, season_rating_key, season_number, season_title, episode_count, episode_numbers, newest_date)
+                   VALUES (?, ?, ?, ?, ?, ?, ?)""",
                 (
                     show_id,
                     season["season_rating_key"],
@@ -150,6 +182,7 @@ def save_shows(conn, run_id, shows_with_match_key):
                     season["season_title"],
                     season["episode_count"],
                     json.dumps(season["episode_numbers"]),
+                    season["newest_date"],
                 ),
             )
     conn.commit()
@@ -161,8 +194,8 @@ def save_comparisons(conn, run_id, comparisons):
             """INSERT INTO comparisons
                (scan_run_id, title, year, status, low_seasons, high_seasons,
                 missing_in_high, missing_in_low, episode_mismatches, low_exists, high_exists,
-                plex_url_low, plex_url_high)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                plex_url_low, plex_url_high, low_quality, high_quality)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 run_id,
                 c["title"],
@@ -177,6 +210,8 @@ def save_comparisons(conn, run_id, comparisons):
                 int(c["high_exists"]),
                 c.get("plex_url_low"),
                 c.get("plex_url_high"),
+                c["low_quality"],
+                c["high_quality"],
             ),
         )
     conn.commit()
@@ -207,17 +242,119 @@ def save_duplicates(conn, run_id, duplicates):
     conn.commit()
 
 
-def get_latest_scan_run(conn, status="success"):
+def claim_old_runs(conn, pairs):
+    for pair in pairs:
+        conn.execute(
+            """UPDATE scan_runs SET low_library = ?, high_library = ?
+               WHERE low_library IS NULL
+                 AND EXISTS (SELECT 1 FROM shows WHERE scan_run_id = scan_runs.id AND library_name = ?)
+                 AND EXISTS (SELECT 1 FROM shows WHERE scan_run_id = scan_runs.id AND library_name = ?)""",
+            (pair.low, pair.high, pair.low, pair.high),
+        )
+    conn.commit()
+
+
+def close_unfinished_runs(conn):
+    conn.execute(
+        "UPDATE scan_runs SET status = 'error', finished_at = ?, error_message = 'The app was closed before this check finished.' WHERE status = 'running'",
+        (_now(),),
+    )
+    conn.commit()
+
+
+def get_latest_run(conn, pair, status=None):
     row = conn.execute(
-        "SELECT * FROM scan_runs WHERE status = ? ORDER BY id DESC LIMIT 1",
-        (status,),
+        """SELECT * FROM scan_runs WHERE low_library = ? AND high_library = ? AND (? IS NULL OR status = ?)
+           ORDER BY id DESC LIMIT 1""",
+        (pair.low, pair.high, status, status),
     ).fetchone()
     return dict(row) if row else None
 
 
-def get_last_scan_run(conn):
-    row = conn.execute("SELECT * FROM scan_runs ORDER BY id DESC LIMIT 1").fetchone()
-    return dict(row) if row else None
+def get_shows(conn, run_id):
+    shows = {}
+    for row in conn.execute("SELECT * FROM shows WHERE scan_run_id = ? ORDER BY title", (run_id,)):
+        shows[row["id"]] = {
+            "title": row["title"],
+            "year": row["year"],
+            "library_name": row["library_name"],
+            "plex_web_url": row["plex_web_url"],
+            "match_key": row["match_key"],
+            "external_ids": json.loads(row["external_ids"] or "{}"),
+            "newest_date": None,
+            "newest_episode": None,
+        }
+    seasons = conn.execute(
+        "SELECT seasons.* FROM seasons JOIN shows ON shows.id = seasons.show_id WHERE shows.scan_run_id = ? AND season_number > 0",
+        (run_id,),
+    )
+    for season in seasons:
+        show = shows[season["show_id"]]
+        numbers = json.loads(season["episode_numbers"] or "[]")
+        if season["newest_date"]:
+            show["newest_date"] = max(show["newest_date"] or "", season["newest_date"])
+        if numbers:
+            show["newest_episode"] = max(show["newest_episode"] or (0, 0), (season["season_number"], numbers[-1]))
+    return list(shows.values())
+
+
+def get_tracked_shows(conn):
+    runs = conn.execute(
+        """SELECT MAX(id) AS id FROM scan_runs
+           WHERE status = 'success' AND (media_type IS NULL OR media_type = 'show')
+           GROUP BY low_library, high_library"""
+    ).fetchall()
+    return [show for run in runs for show in get_shows(conn, run["id"])]
+
+
+def get_note(conn, name):
+    row = conn.execute("SELECT value FROM notes WHERE name = ?", (name,)).fetchone()
+    return row["value"] if row else None
+
+
+def set_note(conn, name, value):
+    conn.execute("INSERT INTO notes (name, value) VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET value = excluded.value", (name, value))
+    conn.commit()
+
+
+def get_catalogue(conn):
+    saved = get_note(conn, "catalogue")
+    if not saved:
+        return None, None
+    saved = json.loads(saved)
+    return saved["shows"], datetime.fromisoformat(saved["fetched_at"])
+
+
+def save_catalogue(conn, shows, now):
+    set_note(conn, "catalogue", json.dumps({"fetched_at": now.isoformat(), "shows": shows}))
+
+
+def save_links(conn, links):
+    conn.executemany(
+        "INSERT INTO air_links (match_key, tvmaze_id) VALUES (?, ?) ON CONFLICT(match_key) DO UPDATE SET tvmaze_id = excluded.tvmaze_id",
+        links.items(),
+    )
+    conn.commit()
+
+
+def get_links(conn):
+    return {row["match_key"]: row["tvmaze_id"] for row in conn.execute("SELECT * FROM air_links")}
+
+
+def save_air_show(conn, details, now):
+    conn.execute(
+        """INSERT INTO air_shows (tvmaze_id, details, checked_at) VALUES (?, ?, ?)
+           ON CONFLICT(tvmaze_id) DO UPDATE SET details = excluded.details, checked_at = excluded.checked_at""",
+        (details["tvmaze_id"], json.dumps(details), now.isoformat()),
+    )
+    conn.commit()
+
+
+def get_air_shows(conn):
+    return {
+        row["tvmaze_id"]: json.loads(row["details"]) | {"checked_at": datetime.fromisoformat(row["checked_at"])}
+        for row in conn.execute("SELECT * FROM air_shows")
+    }
 
 
 def _row_to_comparison(row):

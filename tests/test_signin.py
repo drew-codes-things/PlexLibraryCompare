@@ -112,7 +112,7 @@ def test_a_signed_in_owner_can_start_a_scan(web):
         token = flask_session["_csrf_token"]
     started = web.post("/scan", data={"csrf_token": token}, headers={"Referer": "http://localhost" + PAGE})
     assert started.status_code == 302
-    assert started.headers["Location"].endswith(PAGE + "?scan=started")
+    assert started.headers["Location"].endswith(PAGE + "?pair=1")
 
 
 def test_wrong_passwords_are_rate_limited(web):

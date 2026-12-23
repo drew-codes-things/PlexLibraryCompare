@@ -1,0 +1,25 @@
+{% macro list_tools(placeholder, total) %}
+<div class="tools">
+  <input type="search" id="search" placeholder="{{ placeholder }}" aria-label="{{ placeholder }}" autocomplete="off">
+  {{ caller() if caller else '' }}
+  <p class="count" id="count" role="status">{{ total }} shown</p>
+</div>
+{% endmacro %}
+
+{% macro sort_head(label) %}<th scope="col" aria-sort="none"><button type="button" class="sort">{{ label }}</button></th>{% endmacro %}
+
+{% macro chips(texts, kind='') %}{% for text in texts %}<span class="chip {{ kind }}">{{ text }}</span>{% endfor %}{% endmacro %}
+
+{% macro title_cell(title, year) %}
+<td class="title"><span>{{ title }}</span>{% if year %} <span class="year">{{ year }}</span>{% endif %}
+  <button type="button" class="copy" data-copy="{{ title }}" aria-label="Copy the title {{ title }}">Copy</button></td>
+{% endmacro %}
+
+{% macro open_links(row, pair) %}
+<td class="links">
+  {% if row.plex_url_low %}<a class="btn btn-quiet btn-small" href="{{ row.plex_url_low }}" target="_blank" rel="noopener noreferrer" aria-label="Open {{ row.title }} from {{ pair.low }} in Plex">{{ pair.low }}</a>{% endif %}
+  {% if row.plex_url_high %}<a class="btn btn-quiet btn-small" href="{{ row.plex_url_high }}" target="_blank" rel="noopener noreferrer" aria-label="Open {{ row.title }} from {{ pair.high }} in Plex">{{ pair.high }}</a>{% endif %}
+</td>
+{% endmacro %}
+
+{% macro pages() %}<nav class="pages" id="pages" aria-label="More results"></nav>{% endmacro %}

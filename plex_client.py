@@ -1,8 +1,14 @@
 import os
+
 os.environ.setdefault("PLEXAPI_HEADER_DEVICE_NAME", "PlexCompareTool")
 os.environ.setdefault("PLEXAPI_HEADER_DEVICE", "PlexCompareTool")
 
 from plexapi.myplex import MyPlexAccount
+
+from scanner import MOVIE, SHOW
+from settings import library_pairs
+
+COMPARABLE_TYPES = (SHOW, MOVIE)
 
 
 def get_plex():
@@ -14,11 +20,13 @@ def get_plex():
     return account.resource(server_name).connect()
 
 
-def get_library_sections(plex):
-    low_name = os.getenv("LOW_LIBRARY_NAME", "Anime Shows")
-    high_name = os.getenv("HIGH_LIBRARY_NAME", "Anime Shows - High")
-    low_section = plex.library.section(low_name)
-    high_section = plex.library.section(high_name)
+def get_library_sections(plex, pair):
+    low_section = plex.library.section(pair.low)
+    high_section = plex.library.section(pair.high)
+    if low_section.type != high_section.type:
+        raise RuntimeError(f"{pair.low} and {pair.high} hold different things ({low_section.type} and {high_section.type}); compare two libraries of the same kind.")
+    if low_section.type not in COMPARABLE_TYPES:
+        raise RuntimeError(f"{pair.low} is a {low_section.type} library; only TV and movie libraries can be compared.")
     return low_section, high_section
 
 
@@ -31,6 +39,7 @@ if __name__ == "__main__":
     plex = get_plex()
     print(f"Connected to Plex server: {plex.friendlyName}")
 
-    low_section, high_section = get_library_sections(plex)
-    print(f"Low library:  {low_section.title}")
-    print(f"High library: {high_section.title}")
+    for pair in library_pairs():
+        low_section, high_section = get_library_sections(plex, pair)
+        print(f"Low library:  {low_section.title}")
+        print(f"High library: {high_section.title}")

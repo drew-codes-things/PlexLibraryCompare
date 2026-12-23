@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% macro poster(item) %}
+{% if item.air_show.image %}<img class="poster" src="{{ item.air_show.image }}" alt="" loading="lazy" width="64" height="90" referrerpolicy="no-referrer">
+{% else %}<span class="poster poster-empty" aria-hidden="true">{{ item.title[:1] }}</span>{% endif %}
+{% endmacro %}
+{% macro heading(item) %}
+<h3>{% if item.air_show.url %}<a href="{{ item.air_show.url }}" target="_blank" rel="noopener noreferrer">{{ item.title }}</a>{% else %}{{ item.title }}{% endif %}</h3>
+{% endmacro %}
+{% block content %}
+{% if air_dates_error %}<p class="notice notice-warn">Air dates could not be updated: {{ air_dates_error }} The dates below are from the last time it worked.</p>{% endif %}
+
+{% if to_add %}
+<section>
+  <h2>Out now, not in your library <span class="number">{{ to_add|length }}</span></h2>
+  <ul class="cards">
+    {% for item in to_add %}
+    <li class="card">
+      {{ poster(item) }}
+      <div class="card-body">
+        {{ heading(item) }}
+        {% for holding in item.holdings if holding.new %}
+        <p class="line"><span class="chip chip-bad">{{ holding.new|length }} to add</span>
+          {{ holding.new[0]|code }}{% if holding.new|length > 1 %} to {{ holding.new[-1]|code }}{% endif %}</p>
+        <p class="faint">{% if holding.plex_url %}<a href="{{ holding.plex_url }}" target="_blank" rel="noopener noreferrer">{{ holding.library }}</a>{% else %}{{ holding.library }}{% endif %}, last one aired {{ holding.new[-1]|local_day|short_day }}</p>
+        {% endfor %}
+        {% if item.next %}<p class="faint">Next: {{ item.next|code }} {{ item.countdown }}</p>{% endif %}
+        <button type="button" class="copy" data-copy="{{ item.title }}" aria-label="Copy the title {{ item.title }}">Copy title</button>
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+{% for name, items in groups %}
+<section>
+  <h2>{{ name }} <span class="number">{{ items|length }}</span></h2>
+  <ul class="cards">
+    {% for item in items %}
+    <li class="card">
+      {{ poster(item) }}
+      <div class="card-body">
+        {{ heading(item) }}
+        <p class="line"><span class="chip chip-good">{{ item.next|code }}</span> {{ item.countdown }}</p>
+        <p class="faint">{{ item.day|day }}{% if item.next.has_time %}, <time datetime="{{ item.next.airs_at }}">{{ item.next.airs_at|clock }}</time>{% endif %}{% if item.air_show.channel %}, {{ item.air_show.channel }}{% endif %}</p>
+        <p class="faint">In {{ item.holdings|map(attribute='library')|join(' and ') }}</p>
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endfor %}
+
+{% if not to_add and not groups %}
+<p class="empty">{% if air_dates_checked_at %}None of your shows has a new episode announced.{% else %}Looking up air dates. This page fills in by itself in a minute.{% endif %}</p>
+{% endif %}
+{% endblock %}

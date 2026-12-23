@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% from "macros.html" import list_tools, sort_head, chips, title_cell, open_links, pages %}
+{% set with_seasons = active_tab == 'missing-seasons' %}
+{% block content %}
+{% if rows %}
+<section class="panel">
+  {% call list_tools('Search by title or year', rows|length) %}
+  {% if with_seasons %}<label class="only"><input type="checkbox" class="switch" id="only-different" checked> Only show differences</label>{% endif %}
+  {% endcall %}
+  <div class="scroll">
+  <table id="list">
+    <thead><tr>
+      {{ sort_head('Title') }}
+      {% if with_seasons %}
+      {{ sort_head('Missing in ' ~ pair.high) }}
+      {{ sort_head('Missing in ' ~ pair.low) }}
+      {% elif not is_movies %}
+      {{ sort_head('Seasons') }}
+      {% elif active_tab == 'in-both' %}
+      {{ sort_head(pair.low) }}
+      {{ sort_head(pair.high) }}
+      {% else %}
+      {{ sort_head('Quality') }}
+      {% endif %}
+      <th scope="col">Open in Plex</th>
+    </tr></thead>
+    <tbody>
+    {% for row in rows %}
+    <tr data-search="{{ (row.title ~ ' ' ~ (row.year or ''))|lower }}"{% if row.status == 'match_complete' %} data-same{% endif %}>
+      {{ title_cell(row.title, row.year) }}
+      {% if with_seasons %}
+        {% if row.status == 'match_complete' %}
+        <td><span class="chip chip-good">Same</span></td><td><span class="chip chip-good">Same</span></td>
+        {% else %}
+        {% for seasons, side in ((row.missing_in_high, 'missing_in_high'), (row.missing_in_low, 'missing_in_low')) %}
+        <td>{{ chips(seasons|seasons, 'chip-bad') }}{% if row.episode_mismatches|selectattr(side)|list %}<a class="chip chip-warn" href="/episode-gaps?pair={{ pair.number }}">Some episodes</a>{% endif %}</td>
+        {% endfor %}
+        {% endif %}
+      {% elif not is_movies %}
+      <td>{{ chips((row.low_seasons or row.high_seasons)|seasons) }}</td>
+      {% elif active_tab == 'in-both' %}
+      <td>{{ row.low_quality or 'unknown' }}</td><td>{{ row.high_quality or 'unknown' }}</td>
+      {% else %}
+      <td>{{ row.low_quality or row.high_quality or 'unknown' }}</td>
+      {% endif %}
+      {{ open_links(row, pair) }}
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {{ pages() }}
+</section>
+{% else %}
+<p class="empty">Nothing here: the two libraries have no such titles.</p>
+{% endif %}
+{% endblock %}
