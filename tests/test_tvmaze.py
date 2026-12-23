@@ -1,6 +1,7 @@
 import gzip
 import io
 import json
+import threading
 import urllib.error
 
 import pytest
@@ -92,6 +93,23 @@ def test_a_slow_or_endless_answer_is_given_up(monkeypatch):
     monkeypatch.setattr(tvmaze, "LARGEST_ANSWER_BYTES", 10)
     with pytest.raises(TvMazeError, match="more than expected"):
         Site(Answer(show())).client.show(7)
+
+
+def test_an_answer_that_never_begins_is_given_up(monkeypatch):
+    monkeypatch.setattr(tvmaze, "LONGEST_ANSWER_SECONDS", 0.1)
+    never = threading.Event()
+    client = TvMaze(open_url=lambda *args, **kwargs: never.wait(5), sleep=lambda seconds: None)
+    with pytest.raises(TvMazeError, match="too long"):
+        client.show(7)
+    never.set()
+
+
+def test_parts_of_an_odd_kind_are_left_out():
+    odd = show(premiered="soon", externals="none", image="a.jpg", network="Channel", webChannel=[], url=5)
+    site = Site(Answer([episode(_embedded={"show": odd})]), Answer(odd | {"_embedded": {"episodes": []}}))
+    assert site.client.shows_with_upcoming_episodes()[0] == {"tvmaze_id": 7, "name": "Made Up", "year": None, "tvdb": None, "imdb": None}
+    details = site.client.show(7)
+    assert (details["image"], details["channel"], details["url"]) == (None, None, None)
 
 
 @pytest.mark.parametrize("answer", [{"name": "error"}, [], show(), show(_embedded=None), show(name=None, _embedded={"episodes": []})])

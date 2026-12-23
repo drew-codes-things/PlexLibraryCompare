@@ -85,6 +85,29 @@ def test_the_next_day_of_a_daily_show_is_new():
     assert [found["number"] for found in air_dates.new_episodes(library_show(episodes={(1, 3): day(-2)}), aired, NOW)] == [4]
 
 
+def weekly(codes):
+    return {code: day(7 * position - 200) for position, code in enumerate(codes)}
+
+
+def season(number, length):
+    return [(number, episode_number) for episode_number in range(1, length + 1)]
+
+
+@pytest.mark.parametrize("plex, tvmaze, owned, missing", [
+    (season(1, 24), season(1, 12) + season(2, 12), 24, 0),
+    (season(1, 24), season(1, 12) + season(2, 12), 20, 4),
+    (season(1, 24), season(1, 12) + season(2, 12), 10, 14),
+    (season(1, 3) + season(2, 3) + season(3, 18), season(1, 3) + season(2, 3) + season(3, 9) + season(4, 9), 24, 0),
+    (season(1, 12) + season(2, 12), season(1, 24), 22, 2),
+    (season(1, 6) + season(2, 3), season(1, 3) + season(2, 3) + season(3, 3), 9, 0),
+])
+def test_seasons_that_are_split_differently_are_compared_by_date(plex, tvmaze, owned, missing):
+    days = list(weekly(plex).values())
+    announced = [episode(number, -200 + 7 * position, season=season_number) for position, (season_number, number) in enumerate(tvmaze)]
+    assert [found["date"] for found in air_dates.new_episodes(library_show(episodes=dict(zip(plex[:owned], days))), announced, NOW)] == days[owned:]
+    assert len(days) - owned == missing
+
+
 def test_coming_up_puts_each_show_under_its_day():
     shows = [library_show(title=name, episodes={(1, 1): None}) for name in ("Soon", "Tomorrow", "Week", "Late", "Unknown")]
     links = {show["match_key"]: number for number, show in enumerate(shows[:4])}
@@ -127,9 +150,9 @@ def conn(tmp_path, monkeypatch):
         yield conn
 
 
-def save_library(conn, *titles):
+def save_library(conn, *titles, ids=None):
     run_id = db.start_scan_run(conn, PAIR)
-    db.save_shows(conn, run_id, [library_show(title=title) | {"rating_key": 1, "quality": None, "seasons": [
+    db.save_shows(conn, run_id, [library_show(title=title, ids=ids) | {"rating_key": 1, "quality": None, "seasons": [
         {"season_rating_key": 1, "season_number": 1, "season_title": "Season 1", "episode_count": 1, "episode_numbers": [1], "episode_dates": {}}]}
         for title in titles])
     db.finish_scan_run(conn, run_id, "success", media_type="show")
@@ -166,6 +189,22 @@ def test_one_broken_show_does_not_stop_the_others(conn):
     client = FakeClient({7: air_show([episode(2, 3)])}, [entry(1, name="Broken"), entry(7)])
     air_dates.refresh(conn, client, NOW)
     assert client.asked == ["schedule", 1, 7] and list(db.get_air_shows(conn)) == [7]
+
+
+def test_one_show_that_keeps_failing_is_no_failure_of_the_whole_check(conn):
+    save_library(conn, "Broken", "Made Up")
+    client = FakeClient({7: air_show([episode(2, 3)])}, [entry(1, name="Broken"), entry(7)])
+    air_dates.refresh(conn, client, NOW)
+    air_dates.refresh(conn, client, NOW + timedelta(minutes=1))
+    assert client.asked == ["schedule", 1, 7, 1]
+
+
+def test_a_link_goes_when_the_saved_show_has_another_id(conn):
+    save_library(conn, "Made Up", ids={"tvdb": "2"})
+    db.save_links(conn, {"made up::2025": 5})
+    db.save_air_show(conn, {"tvmaze_id": 5, "status": "Running", "episodes": [], "tvdb": "1", "imdb": None}, NOW)
+    air_dates.refresh(conn, FakeClient({}, []), NOW)
+    assert db.get_links(conn) == {}
 
 
 def test_a_link_goes_when_the_id_turns_out_to_be_another(conn):

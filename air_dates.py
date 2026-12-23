@@ -16,7 +16,7 @@ GROUPS = ("Today", "Tomorrow", "This week", "Later")
 
 
 def _has_other_id(show, entry):
-    return any(show["external_ids"].get(source) and entry[source] and show["external_ids"][source] != entry[source] for source in ID_SOURCES)
+    return any(show["external_ids"].get(source) and entry.get(source) and show["external_ids"][source] != entry[source] for source in ID_SOURCES)
 
 
 def link_shows(library_shows, catalogue):
@@ -42,9 +42,11 @@ def link_shows(library_shows, catalogue):
 def _update_links(conn, library_shows, catalogue):
     links = link_shows(library_shows, catalogue)
     announced = {entry["tvmaze_id"] for entry in catalogue}
-    present = {show["match_key"] for show in library_shows}
-    outdated = [match_key for match_key, tvmaze_id in db.get_links(conn).items()
-                if match_key in present and match_key not in links and tvmaze_id in announced]
+    saved = db.get_links(conn)
+    air_shows = db.get_air_shows(conn)
+    outdated = {show["match_key"] for show in library_shows
+                if show["match_key"] in saved and show["match_key"] not in links
+                and (saved[show["match_key"]] in announced or _has_other_id(show, air_shows.get(saved[show["match_key"]], {})))}
     db.drop_links(conn, outdated)
     db.save_links(conn, links)
 
@@ -78,7 +80,7 @@ def refresh(conn, client, now, on_progress=None):
             failures_in_a_row = 0
         except TvMazeError as error:
             failures_in_a_row += 1
-            if failures_in_a_row == min(FAILURES_BEFORE_GIVING_UP, len(due)):
+            if failures_in_a_row == min(FAILURES_BEFORE_GIVING_UP, len(wanted)):
                 raise
             logging.warning("Air dates of TVmaze show %s were not updated: %s", tvmaze_id, error)
             details = None
@@ -97,15 +99,17 @@ def next_episode(episodes, now):
     return min((episode for episode in episodes if airs_at(episode) > now), key=airs_at, default=None)
 
 
-def _are_days_close(first, second):
-    return abs(date.fromisoformat(first) - date.fromisoformat(second)) <= AIR_DATE_TOLERANCE
+def _newest_dated(owned):
+    return max(((day, code) for code, day in owned.items() if day), default=None)
 
 
-def _is_numbered_alike(owned, episodes):
-    announced = {(episode["season"], episode["number"]): episode["date"] for episode in episodes}
-    dated = {code: day for code, day in owned.items() if day}
-    alike = sum(code in announced and _are_days_close(day, announced[code]) for code, day in dated.items())
-    return 2 * alike >= len(dated)
+def _is_numbered_alike(newest, episodes):
+    if newest is None:
+        return True
+    day, code = newest
+    return any((episode["season"], episode["number"]) == code
+               and abs(date.fromisoformat(episode["date"]) - date.fromisoformat(day)) <= AIR_DATE_TOLERANCE
+               for episode in episodes)
 
 
 def new_episodes(library_show, episodes, now):
@@ -113,10 +117,11 @@ def new_episodes(library_show, episodes, now):
     aired = sorted((episode for episode in episodes if airs_at(episode) <= now), key=airs_at)
     if not owned:
         return aired
-    if _is_numbered_alike(owned, episodes):
+    newest = _newest_dated(owned)
+    if _is_numbered_alike(newest, episodes):
         return [episode for episode in aired if (episode["season"], episode["number"]) > max(owned)]
-    newest = date.fromisoformat(max(day for day in owned.values() if day))
-    return [episode for episode in aired if date.fromisoformat(episode["date"]) > newest + AIR_DATE_TOLERANCE]
+    last_day = date.fromisoformat(newest[0])
+    return [episode for episode in aired if date.fromisoformat(episode["date"]) > last_day + AIR_DATE_TOLERANCE]
 
 
 def local_day(episode):

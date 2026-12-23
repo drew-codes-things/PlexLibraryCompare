@@ -1,5 +1,7 @@
 import http.client
 import json
+import queue
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -47,13 +49,16 @@ class TvMaze:
                 raise TvMazeError("TVmaze took too long to answer.")
         return json.loads(body)
 
+    def _answer(self, request):
+        with self._open_url(request, timeout=TIMEOUT_SECONDS) as response:
+            return self._read(response)
+
     def _get(self, path):
         request = urllib.request.Request(ADDRESS + path, headers={"User-Agent": "plex-library-compare", "Accept-Encoding": "gzip"})
         for _ in range(TRIES):
             self._wait_for_turn()
             try:
-                with self._open_url(request, timeout=TIMEOUT_SECONDS) as response:
-                    return self._read(response)
+                return finish_in_time(lambda: self._answer(request))
             except urllib.error.HTTPError as error:
                 if error.code == http.HTTPStatus.NOT_FOUND:
                     return None
@@ -76,9 +81,7 @@ class TvMaze:
                     "tvmaze_id": show["id"],
                     "name": show["name"],
                     "year": year_of(show.get("premiered")),
-                    "tvdb": text_or_none((show.get("externals") or {}).get("thetvdb")),
-                    "imdb": text_or_none((show.get("externals") or {}).get("imdb")),
-                })
+                } | outside_ids(show))
         return list(shows.values())
 
     def show(self, tvmaze_id):
@@ -88,13 +91,13 @@ class TvMaze:
         episodes = embedded(found, "episodes")
         if not is_named_show(found) or not isinstance(episodes, list):
             raise TvMazeError("TVmaze sent an answer that could not be read.")
-        channel = found.get("network") or found.get("webChannel") or {}
+        channel = part(found, "network") or part(found, "webChannel")
         return {
             "tvmaze_id": found["id"],
             "name": found["name"],
             "status": found.get("status"),
             "url": safe_address(found.get("url"), "https://www.tvmaze.com/"),
-            "image": safe_address((found.get("image") or {}).get("medium"), "https://static.tvmaze.com/"),
+            "image": safe_address(part(found, "image").get("medium"), "https://static.tvmaze.com/"),
             "channel": channel.get("name"),
             "episodes": [
                 {
@@ -107,7 +110,36 @@ class TvMaze:
                 }
                 for episode in episodes if is_numbered_episode(episode)
             ],
-        }
+        } | outside_ids(found)
+
+
+def finish_in_time(work):
+    outcome = queue.SimpleQueue()
+
+    def run():
+        try:
+            outcome.put((work(), None))
+        except Exception as error:
+            outcome.put((None, error))
+
+    threading.Thread(target=run, daemon=True).start()
+    try:
+        result, error = outcome.get(timeout=LONGEST_ANSWER_SECONDS)
+    except queue.Empty:
+        raise TvMazeError("TVmaze took too long to answer.") from None
+    if error:
+        raise error
+    return result
+
+
+def part(record, name):
+    found = record.get(name)
+    return found if isinstance(found, dict) else {}
+
+
+def outside_ids(show):
+    ids = part(show, "externals")
+    return {"tvdb": text_or_none(ids.get("thetvdb")), "imdb": text_or_none(ids.get("imdb"))}
 
 
 def embedded(record, name):
@@ -132,7 +164,10 @@ def is_numbered_episode(episode):
 
 
 def year_of(day):
-    return int(day[:4]) if day else None
+    try:
+        return date.fromisoformat(day).year
+    except (TypeError, ValueError):
+        return None
 
 
 def text_or_none(value):
@@ -140,4 +175,4 @@ def text_or_none(value):
 
 
 def safe_address(address, start):
-    return address if address and address.startswith(start) else None
+    return address if isinstance(address, str) and address.startswith(start) else None
