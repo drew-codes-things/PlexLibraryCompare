@@ -5,7 +5,7 @@ import pytest
 import air_dates
 import db
 from settings import LibraryPair
-from tvmaze import TvMazeError
+from tvmaze import TvMazeError, TvMazeUnreachable
 
 NOW = datetime(2026, 12, 23, 12, 0, tzinfo=timezone.utc)
 PAIR = LibraryPair(1, "Shows", "Shows - High")
@@ -205,6 +205,48 @@ def test_a_link_goes_when_the_saved_show_has_another_id(conn):
     db.save_air_show(conn, {"tvmaze_id": 5, "status": "Running", "episodes": [], "tvdb": "1", "imdb": None}, NOW)
     air_dates.refresh(conn, FakeClient({}, []), NOW)
     assert db.get_links(conn) == {}
+
+
+@pytest.mark.parametrize("saved_ids", [{"tvdb": "2", "imdb": "tt9"}, {"tvdb": "2", "imdb": None}])
+def test_a_link_stays_while_one_id_is_the_same(conn, saved_ids):
+    save_library(conn, "Made Up", ids={"tvdb": "2", "imdb": "tt1"})
+    db.save_links(conn, {"made up::2025": 5})
+    db.save_air_show(conn, {"tvmaze_id": 5, "status": "Running", "episodes": []} | saved_ids, NOW)
+    air_dates.refresh(conn, FakeClient({}, []), NOW)
+    assert db.get_links(conn) == {"made up::2025": 5}
+
+
+def test_a_link_stays_when_only_one_library_has_a_wrong_id():
+    entry_5 = entry(5, tvdb="2")
+    right, wrong = library_show(ids={"tvdb": "2"}), library_show(ids={"tvdb": "3"})
+    assert not air_dates._is_another_show([wrong, right], entry_5) and air_dates._is_another_show([wrong], entry_5)
+
+
+def test_it_is_said_when_tvmaze_can_not_be_reached_for_any_show(conn):
+    save_library(conn, "One", "Two")
+    client = FakeClient({}, [entry(1, name="One"), entry(2, name="Two")])
+    client.show = lambda tvmaze_id: {"tvmaze_id": tvmaze_id, "status": "Running" if tvmaze_id == 1 else "Ended", "episodes": []}
+    air_dates.refresh(conn, client, NOW)
+
+    def unreachable(tvmaze_id):
+        raise TvMazeUnreachable("TVmaze could not be reached.")
+
+    client.show = unreachable
+    with pytest.raises(TvMazeUnreachable):
+        air_dates.refresh(conn, client, NOW + timedelta(hours=1))
+
+
+@pytest.mark.parametrize("days_off", [-3, 8])
+def test_a_wrong_date_in_plex_does_not_change_what_is_new(days_off):
+    aired = [episode(number, 7 * number - 60) for number in range(1, 9)]
+    owned = {(1, number): day(7 * number - 60) for number in range(1, 7)} | {(1, 7): day(7 * 7 - 60 + days_off)}
+    assert [found["number"] for found in air_dates.new_episodes(library_show(episodes=owned), aired, NOW)] == [8]
+
+
+def test_an_old_episode_with_a_late_date_hides_nothing():
+    aired = [episode(number, 7 * number - 60) for number in range(1, 9)]
+    owned = {(1, 1): day(-1)} | {(1, number): day(7 * number - 60) for number in range(2, 7)}
+    assert [found["number"] for found in air_dates.new_episodes(library_show(episodes=owned), aired, NOW)] == [7, 8]
 
 
 def test_a_link_goes_when_the_id_turns_out_to_be_another(conn):

@@ -23,6 +23,10 @@ class TvMazeError(RuntimeError):
     pass
 
 
+class TvMazeUnreachable(TvMazeError):
+    pass
+
+
 class TvMaze:
     def __init__(self, open_url=urllib.request.urlopen, sleep=time.sleep, clock=time.monotonic):
         self._open_url = open_url
@@ -65,9 +69,11 @@ class TvMaze:
                 if error.code != http.HTTPStatus.TOO_MANY_REQUESTS:
                     raise TvMazeError(f"TVmaze answered with error {error.code}.") from error
                 self._sleep(SECONDS_WHEN_BUSY)
-            except (OSError, ValueError, zlib.error, http.client.HTTPException) as error:
-                raise TvMazeError("TVmaze could not be reached.") from error
-        raise TvMazeError("TVmaze is busy.")
+            except (ValueError, zlib.error) as error:
+                raise TvMazeError("TVmaze sent an answer that could not be read.") from error
+            except (OSError, http.client.HTTPException) as error:
+                raise TvMazeUnreachable("TVmaze could not be reached.") from error
+        raise TvMazeUnreachable("TVmaze is busy.")
 
     def shows_with_upcoming_episodes(self):
         schedule = self._get("/schedule/full")
@@ -126,7 +132,7 @@ def finish_in_time(work):
     try:
         result, error = outcome.get(timeout=LONGEST_ANSWER_SECONDS)
     except queue.Empty:
-        raise TvMazeError("TVmaze took too long to answer.") from None
+        raise TvMazeUnreachable("TVmaze took too long to answer.") from None
     if error:
         raise error
     return result
