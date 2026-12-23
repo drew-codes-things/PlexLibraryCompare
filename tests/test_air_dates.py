@@ -243,6 +243,20 @@ def test_a_wrong_date_in_plex_does_not_change_what_is_new(days_off):
     assert [found["number"] for found in air_dates.new_episodes(library_show(episodes=owned), aired, NOW)] == [8]
 
 
+@pytest.mark.parametrize("shift, owned_until, missing", [(1, 8, 0), (-1, 7, 1), (2, 8, 0), (-2, 7, 1)])
+def test_a_weekly_show_that_plex_numbers_differently_is_compared_by_date(shift, owned_until, missing):
+    aired = [episode(number, 7 * number - 60) for number in range(1, 9)]
+    owned = {(1, number - shift): day(7 * number - 60) for number in range(4, owned_until + 1)}
+    assert len(air_dates.new_episodes(library_show(episodes=owned), aired, NOW)) == missing
+
+
+def test_a_season_that_plex_leaves_out_of_its_count_is_compared_by_date():
+    codes = season(1, 3) + season(2, 4) + season(3, 1)
+    aired = [episode(number, 7 * position - 60, season=season_number) for position, (season_number, number) in enumerate(codes)]
+    owned = {(1, 1): day(-60), (1, 2): day(-53), (1, 3): day(-46), (2, 1): day(-11)}
+    assert air_dates.new_episodes(library_show(episodes=owned), aired, NOW) == []
+
+
 def test_an_old_episode_with_a_late_date_hides_nothing():
     aired = [episode(number, 7 * number - 60) for number in range(1, 9)]
     owned = {(1, 1): day(-1)} | {(1, number): day(7 * number - 60) for number in range(2, 7)}

@@ -69,10 +69,10 @@ class TvMaze:
                 if error.code != http.HTTPStatus.TOO_MANY_REQUESTS:
                     raise TvMazeError(f"TVmaze answered with error {error.code}.") from error
                 self._sleep(SECONDS_WHEN_BUSY)
-            except (ValueError, zlib.error) as error:
-                raise TvMazeError("TVmaze sent an answer that could not be read.") from error
             except (OSError, http.client.HTTPException) as error:
                 raise TvMazeUnreachable("TVmaze could not be reached.") from error
+            except (ValueError, zlib.error) as error:
+                raise TvMazeError("TVmaze sent an answer that could not be read.") from error
         raise TvMazeUnreachable("TVmaze is busy.")
 
     def shows_with_upcoming_episodes(self):

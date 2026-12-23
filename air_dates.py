@@ -8,6 +8,7 @@ from tvmaze import TvMazeError, TvMazeUnreachable
 CATALOGUE_MAX_AGE = timedelta(hours=6)
 RECENTLY_CHECKED = timedelta(minutes=5)
 ENDED_SHOW_MAX_AGE = timedelta(days=7)
+EPISODES_COMPARED = 3
 SAME_NUMBER_TOLERANCE = timedelta(days=14)
 AIR_DATE_TOLERANCE = timedelta(days=1)
 DAYS_IN_WEEK = 7
@@ -120,12 +121,14 @@ def next_episode(episodes, now):
 
 
 def _is_numbered_alike(owned, episodes):
-    code = max((code for code, day in owned.items() if day), default=None)
-    if code is None:
+    announced = {(episode["season"], episode["number"]): date.fromisoformat(episode["date"]) for episode in episodes}
+    newest = sorted((code for code, day in owned.items() if day), reverse=True)[:EPISODES_COMPARED]
+    if not newest:
         return True
-    return any((episode["season"], episode["number"]) == code
-               and abs(date.fromisoformat(episode["date"]) - date.fromisoformat(owned[code])) <= SAME_NUMBER_TOLERANCE
-               for episode in episodes)
+    if newest[0] not in announced:
+        return False
+    days_apart = [abs(announced[code] - date.fromisoformat(owned[code])) for code in newest if code in announced]
+    return days_apart[0] <= SAME_NUMBER_TOLERANCE and min(days_apart) <= AIR_DATE_TOLERANCE
 
 
 def new_episodes(library_show, episodes, now):

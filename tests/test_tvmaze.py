@@ -1,6 +1,7 @@
 import gzip
 import io
 import json
+import ssl
 import threading
 import urllib.error
 
@@ -102,6 +103,11 @@ def test_an_answer_that_never_begins_is_given_up(monkeypatch):
     with pytest.raises(TvMazeError, match="too long"):
         client.show(7)
     never.set()
+
+
+def test_a_refused_certificate_counts_as_out_of_reach():
+    with pytest.raises(tvmaze.TvMazeUnreachable):
+        Site(ssl.SSLCertVerificationError("no")).client.show(7)
 
 
 def test_parts_of_an_odd_kind_are_left_out():
