@@ -7,7 +7,7 @@
 <h3>{% if item.air_show.url %}<a href="{{ item.air_show.url }}" target="_blank" rel="noopener noreferrer">{{ item.title }}</a>{% else %}{{ item.title }}{% endif %}</h3>
 {% endmacro %}
 {% block content %}
-{% if air_dates_error %}<p class="notice notice-warn">Air dates could not be updated: {{ air_dates_error }} The dates below are from the last time it worked.</p>{% endif %}
+{% if air_dates_error %}<p class="notice notice-warn">Air dates could not be updated: {{ air_dates_error }}{% if to_add or groups %} The dates below are from the last time it worked.{% endif %}</p>{% endif %}
 
 {% if to_add %}
 <section>
@@ -52,6 +52,6 @@
 {% endfor %}
 
 {% if not to_add and not groups %}
-<p class="empty">{% if air_dates_checked_at %}None of your shows has a new episode announced.{% else %}Looking up air dates. This page fills in by itself in a minute.{% endif %}</p>
+<p class="empty">{% if air_dates_checked_at %}None of your shows has a new episode announced.{% elif air_dates_error %}No air dates yet. The app tries again by itself; you can also press Recheck.{% else %}Looking up air dates. This page fills in by itself in a minute.{% endif %}</p>
 {% endif %}
 {% endblock %}

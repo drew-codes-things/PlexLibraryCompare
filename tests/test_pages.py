@@ -57,6 +57,17 @@ def test_coming_up_names_the_next_episode(web):
     assert "Made Up S02E02 in 3 days" in text_of(web.get("/coming-up"))
 
 
+def test_a_failed_first_lookup_does_not_promise_dates(web):
+    with db.connect() as conn:
+        db.set_note(conn, "air_dates_error", "TVmaze could not be reached.")
+    assert "from the last time it worked" in text_of(web.get("/coming-up"))
+    with db.connect() as conn:
+        db.drop_links(conn, ["made up::2025"])
+    page = text_of(web.get("/coming-up"))
+    assert "No air dates yet" in page
+    assert "last time it worked" not in page and "in a minute" not in page
+
+
 def test_seasons_and_episodes_are_written_in_ranges(web):
     seasons = text_of(web.get("/missing-seasons"))
     assert "Specials" in seasons and "Season 2" in seasons and "Some episodes" in seasons

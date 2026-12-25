@@ -1,12 +1,16 @@
+import functools
 import http.client
 import json
 import queue
+import ssl
 import threading
 import time
 import urllib.error
 import urllib.request
 import zlib
 from datetime import date, datetime
+
+import certifi
 
 ADDRESS = "https://api.tvmaze.com"
 SECONDS_BETWEEN_REQUESTS = 0.55
@@ -28,8 +32,8 @@ class TvMazeUnreachable(TvMazeError):
 
 
 class TvMaze:
-    def __init__(self, open_url=urllib.request.urlopen, sleep=time.sleep, clock=time.monotonic):
-        self._open_url = open_url
+    def __init__(self, open_url=None, sleep=time.sleep, clock=time.monotonic):
+        self._open_url = open_url or open_trusted
         self._sleep = sleep
         self._clock = clock
         self._last_request = None
@@ -70,7 +74,7 @@ class TvMaze:
                     raise TvMazeError(f"TVmaze answered with error {error.code}.") from error
                 self._sleep(SECONDS_WHEN_BUSY)
             except (OSError, http.client.HTTPException) as error:
-                raise TvMazeUnreachable("TVmaze could not be reached.") from error
+                raise TvMazeUnreachable(explain_failure(error)) from error
             except (ValueError, zlib.error) as error:
                 raise TvMazeError("TVmaze sent an answer that could not be read.") from error
         raise TvMazeUnreachable("TVmaze is busy.")
@@ -117,6 +121,24 @@ class TvMaze:
                 for episode in episodes if is_numbered_episode(episode)
             ],
         } | outside_ids(found)
+
+
+@functools.cache
+def trust_public_sites():
+    context = ssl.create_default_context()
+    context.load_verify_locations(cafile=certifi.where())
+    return context
+
+
+def open_trusted(request, timeout):
+    return urllib.request.urlopen(request, timeout=timeout, context=trust_public_sites())
+
+
+def explain_failure(error):
+    reason = getattr(error, "reason", None) or error
+    if isinstance(reason, ssl.SSLCertVerificationError):
+        return f"This computer did not accept TVmaze's certificate ({reason}). A wrong clock or an antivirus program can cause that."
+    return f"TVmaze could not be reached ({reason!r})."
 
 
 def finish_in_time(work):

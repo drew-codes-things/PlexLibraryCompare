@@ -3,3 +3,4 @@ python-dotenv
 plexapi
 markupsafe
 tqdm
+certifi

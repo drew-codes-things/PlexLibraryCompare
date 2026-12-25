@@ -1,6 +1,7 @@
 import gzip
 import io
 import json
+import socket
 import ssl
 import threading
 import urllib.error
@@ -105,9 +106,38 @@ def test_an_answer_that_never_begins_is_given_up(monkeypatch):
     never.set()
 
 
-def test_a_refused_certificate_counts_as_out_of_reach():
-    with pytest.raises(tvmaze.TvMazeUnreachable):
-        Site(ssl.SSLCertVerificationError("no")).client.show(7)
+def test_a_refused_certificate_counts_as_out_of_reach_and_is_named():
+    refused = urllib.error.URLError(ssl.SSLCertVerificationError("no"))
+    with pytest.raises(tvmaze.TvMazeUnreachable, match="certificate"):
+        Site(refused).client.show(7)
+
+
+def test_the_reason_is_told_when_the_site_cannot_be_reached():
+    with pytest.raises(tvmaze.TvMazeUnreachable, match="could not be reached.*getaddrinfo failed"):
+        Site(urllib.error.URLError(socket.gaierror(11001, "getaddrinfo failed"))).client.show(7)
+    with pytest.raises(tvmaze.TvMazeUnreachable, match="could not be reached.*ConnectionResetError"):
+        Site(ConnectionResetError()).client.show(7)
+
+
+def test_a_computer_without_certificates_of_its_own_still_trusts_public_sites(monkeypatch):
+    tvmaze.trust_public_sites.cache_clear()
+    monkeypatch.setattr(ssl.SSLContext, "load_default_certs", lambda *args: None)
+    seen = {}
+    monkeypatch.setattr(tvmaze.urllib.request, "urlopen", lambda request, timeout, context: seen.update(context=context) or Answer([]))
+    TvMaze().shows_with_upcoming_episodes()
+    assert seen["context"].verify_mode == ssl.CERT_REQUIRED
+    assert seen["context"].check_hostname
+    assert any("ISRG Root X1" in str(root["subject"]) for root in seen["context"].get_ca_certs())
+
+
+def test_a_broken_certificate_setup_only_stops_the_lookup(monkeypatch):
+    def broken(*args):
+        raise ssl.SSLError("not enough data")
+    tvmaze.trust_public_sites.cache_clear()
+    monkeypatch.setattr(ssl.SSLContext, "load_default_certs", broken)
+    client = TvMaze()
+    with pytest.raises(tvmaze.TvMazeUnreachable, match="not enough data"):
+        client.show(7)
 
 
 def test_parts_of_an_odd_kind_are_left_out():
